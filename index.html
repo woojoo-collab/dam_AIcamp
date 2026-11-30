@@ -1,95 +1,25 @@
+
 <!DOCTYPE html>
 <html lang="ko">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>담 | 가계부</title>
-
-    <link rel="stylesheet" href="style.css">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>할 일 앱</title>
+  <link rel="stylesheet" href="style.css">
 </head>
 <body>
 
-    <div class="container">
+  <div class="container">
+    <h1>오늘의 할 일</h1>
 
-        <!-- 헤더 -->
-        <header>
-            <h1>담</h1>
-            <p>기록은 간단하게, 확인은 한눈에.</p>
-        </header>
-
-        <!-- 입력 영역 -->
-        <section class="input-section">
-
-            <h2>내역 입력</h2>
-
-            <!-- 날짜 -->
-            <div class="input-group">
-                <label for="date">날짜</label>
-                <input type="date" id="date">
-            </div>
-
-            <!-- 구분 -->
-            <div class="input-group">
-                <label for="type">구분</label>
-                <select id="type">
-                    <option value="expense">지출</option>
-                    <option value="income">수입</option>
-                </select>
-            </div>
-
-            <!-- 카테고리 -->
-            <div class="input-group">
-                <label for="category">카테고리</label>
-                <select id="category">
-                    <option value="">카테고리 선택</option>
-                    <option value="식비">식비</option>
-                    <option value="교통">교통</option>
-                    <option value="쇼핑">쇼핑</option>
-                    <option value="생활">생활</option>
-                    <option value="기타">기타</option>
-                </select>
-            </div>
-
-            <!-- 내용 -->
-            <div class="input-group">
-                <label for="content">내용</label>
-                <input
-                    type="text"
-                    id="content"
-                    placeholder="내용을 입력하세요"
-                >
-            </div>
-
-            <!-- 금액 -->
-            <div class="input-group">
-                <label for="amount">금액</label>
-                <input
-                    type="number"
-                    id="amount"
-                    placeholder="금액을 입력하세요"
-                >
-            </div>
-
-            <!-- 추가 버튼 -->
-            <button type="button" id="add-btn">추가</button>
-
-        </section>
-
-        <!-- 목록 영역 -->
-        <section class="list-section">
-
-            <h2>내역 목록</h2>
-
-            <div id="list-area">
-                <!-- JavaScript에서 목록 생성 -->
-            </div>
-
-        </section>
-
+    <div class="input-area">
+      <input type="text" id="todoInput" placeholder="할 일을 입력하세요">
+      <button id="addButton">추가</button>
     </div>
 
-    <!-- JavaScript 연결 -->
-    <script src="script.js"></script>
+    <ul id="todoList"></ul>
+  </div>
 
+  <script src="script.js"></script>
 </body>
 </html>
