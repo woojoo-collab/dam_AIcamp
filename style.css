@@ -1,7 +1,4 @@
-
-/* ==============================
-   1. 기본 설정
-============================== */
+/* 1. 기본 설정 */
 
 * {
     box-sizing: border-box;
@@ -11,18 +8,13 @@ body {
     width: 100%;
     max-width: 690px;
     margin: 0 auto;
-
     padding: 40px 20px;
-
     background-color: #FFF7F0;
     color: #3D352F;
     font-family: Arial, sans-serif;
 }
 
-
-/* ==============================
-   2. 전체 컨테이너
-============================== */
+/* 2. 전체 컨테이너 */
 
 .container {
     width: 100%;
@@ -30,10 +22,7 @@ body {
     margin: 0 auto;
 }
 
-
-/* ==============================
-   3. 헤더
-============================== */
+/* 3. 헤더 */
 
 header {
     text-align: center;
@@ -51,42 +40,29 @@ header p {
     font-size: 15px;
 }
 
-
-/* ==============================
-   4. 입력 카드
-============================== */
+/* 4. 입력 카드 */
 
 .input-section {
     width: 100%;
-
     background-color: #FFFFFF;
     padding: 30px;
     border-radius: 24px;
     margin-bottom: 25px;
-
     box-shadow: 0 6px 20px rgba(180, 120, 70, 0.08);
 }
 
-
-/* ==============================
-   5. 목록 카드
-============================== */
+/* 5. 목록 카드 */
 
 .list-section {
     width: 100%;
-
     background-color: #FFFFFF;
     padding: 30px;
     border-radius: 24px;
     min-height: 180px;
-
     box-shadow: 0 6px 20px rgba(180, 120, 70, 0.08);
 }
 
-
-/* ==============================
-   6. 제목
-============================== */
+/* 6. 제목 */
 
 h2 {
     font-size: 22px;
@@ -95,10 +71,7 @@ h2 {
     color: #D97835;
 }
 
-
-/* ==============================
-   7. 입력 항목
-============================== */
+/* 7. 입력 항목 */
 
 .input-group {
     margin-bottom: 20px;
@@ -112,28 +85,18 @@ h2 {
     color: #55473D;
 }
 
-
-/* 입력칸과 선택칸 */
-
 input,
 select {
     width: 100%;
     height: 52px;
     padding: 12px;
-
     border: 1px solid #F0DFD0;
     border-radius: 14px;
-
     background-color: #FFFAF6;
     color: #3D352F;
-
     font-size: 15px;
-
     transition: border-color 0.2s, box-shadow 0.2s;
 }
-
-
-/* 입력칸 선택 시 */
 
 input:focus,
 select:focus {
@@ -142,26 +105,18 @@ select:focus {
     box-shadow: 0 0 0 3px rgba(229, 138, 69, 0.12);
 }
 
-
-/* ==============================
-   8. 추가 버튼
-============================== */
+/* 8. 추가 버튼 */
 
 #add-btn {
     width: 100%;
     height: 55px;
-
     border: none;
     border-radius: 14px;
-
     background-color: #65A876;
     color: #FFFFFF;
-
     font-size: 16px;
     font-weight: bold;
-
     cursor: pointer;
-
     transition: background-color 0.2s, transform 0.2s;
 }
 
@@ -173,31 +128,23 @@ select:focus {
     transform: scale(0.98);
 }
 
-
-/* ==============================
-   9. 총수입 / 총지출 / 잔액
-============================== */
+/* 9. 총수입, 총지출, 잔액 */
 
 .summary-section {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 15px;
-
     width: 100%;
     max-width: 650px;
-
     margin: 0 auto 25px;
 }
 
 .summary-card {
     background-color: #FFFFFF;
     padding: 22px 10px;
-
     border-radius: 24px;
     text-align: center;
-
     min-width: 0;
-
     box-shadow: 0 6px 20px rgba(180, 120, 70, 0.08);
 }
 
@@ -226,10 +173,7 @@ select:focus {
     color: #D97835;
 }
 
-
-/* ==============================
-   10. 내역 목록
-============================== */
+/* 10. 내역 목록 */
 
 #list-area {
     min-height: 80px;
@@ -241,10 +185,7 @@ select:focus {
     padding: 35px 10px;
 }
 
-
-/* ==============================
-   11. 표
-============================== */
+/* 11. 표 */
 
 .table-wrapper {
     width: 100%;
@@ -284,13 +225,9 @@ select:focus {
     color: #3182CE;
 }
 
-
-/* ==============================
-   12. 모바일 화면
-============================== */
+/* 12. 모바일 화면 */
 
 @media (max-width: 480px) {
-
     body {
         padding: 20px 15px;
     }
@@ -327,8 +264,6 @@ select:focus {
         padding: 10px 6px;
     }
 
-    /* 총액 카드 모바일 크기 */
-
     .summary-section {
         gap: 8px;
     }
@@ -345,4 +280,77 @@ select:focus {
     .summary-card p {
         font-size: 14px;
     }
+}
+
+/* 13. 로그인, 회원가입, 계정 표시 */
+
+.auth-actions {
+    display: grid;
+    gap: 10px;
+}
+
+.auth-button {
+    min-height: 44px;
+    padding: 10px 16px;
+    border: 1px solid #F0DFD0;
+    border-radius: 14px;
+    background-color: #FFF7F0;
+    color: #854918;
+    font: inherit;
+    font-size: 15px;
+    font-weight: bold;
+    cursor: pointer;
+}
+
+.auth-button:hover:not(:disabled) {
+    background-color: #FBE9DA;
+}
+
+.auth-button:focus-visible {
+    outline: 2px solid #A95721;
+    outline-offset: 2px;
+}
+
+.auth-button:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+#auth-submit {
+    min-height: 50px;
+    border-color: transparent;
+    background-color: #A95721;
+    color: #FFFFFF;
+}
+
+#auth-submit:hover:not(:disabled) {
+    background-color: #904619;
+}
+
+#auth-message:empty {
+    margin: 0;
+}
+
+.account-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 16px;
+    padding: 8px 14px;
+    border: 1px solid #F0DFD0;
+    border-radius: 16px;
+    background-color: #FFFFFF;
+}
+
+#account-email {
+    min-width: 0;
+    overflow-wrap: anywhere;
+    color: #55473D;
+    font-size: 14px;
+}
+
+#logout-btn {
+    flex-shrink: 0;
+    margin-left: auto;
 }

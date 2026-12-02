@@ -1,8 +1,23 @@
+const SUPABASE_URL = "https://mukfaifizdmcpeixaapq.supabase.co";
+const SUPABASE_KEY = "sb_publishable_U_hFDG-g_b2Nf7b7YRz4bw_1JAON1kF";
 
- // ==============================
- // 1. 요소 연결
- // ==============================
+// 로그인 화면 요소
+const authLoading = document.getElementById("auth-loading");
+const authSection = document.getElementById("auth-section");
+const authTitle = document.getElementById("auth-title");
+const authForm = document.getElementById("auth-form");
+const emailInput = document.getElementById("email");
+const passwordInput = document.getElementById("password");
+const authSubmit = document.getElementById("auth-submit");
+const authSwitch = document.getElementById("auth-switch");
+const authMessage = document.getElementById("auth-message");
 
+const budgetScreen = document.getElementById("budget-screen");
+const accountEmail = document.getElementById("account-email");
+const logoutBtn = document.getElementById("logout-btn");
+const logoutMessage = document.getElementById("logout-message");
+
+// 가계부 화면 요소
 const dateInput = document.getElementById("date");
 const typeInput = document.getElementById("type");
 const categoryInput = document.getElementById("category");
@@ -10,559 +25,599 @@ const contentInput = document.getElementById("content");
 const amountInput = document.getElementById("amount");
 const addBtn = document.getElementById("add-btn");
 const listArea = document.getElementById("list-area");
-
-
-// ==============================
-// 2. 오늘 날짜 자동 입력
-// ==============================
-
-const today = new Date();
-
-const year = today.getFullYear();
-const month = String(today.getMonth() + 1).padStart(2, "0");
-const day = String(today.getDate()).padStart(2, "0");
-
-dateInput.value = `${year}-${month}-${day}`;
-
-
-// ==============================
-// 3. 카테고리 변경 함수
-// ==============================
-
-function changeCategory() {
-
-    const incomeCategories = [
-        "용돈",
-        "월급",
-        "부수입",
-        "기타"
-    ];
-
-    const expenseCategories = [
-        "식비",
-        "교통",
-        "쇼핑",
-        "생활",
-        "기타"
-    ];
-
-    const categoryEmojis = {
-        "식비": "🍚",
-        "교통": "🚌",
-        "쇼핑": "🛍️",
-        "생활": "🏠",
-        "용돈": "💰",
-        "월급": "💵",
-        "부수입": "✨",
-        "기타": "📦"
-    };
-
-    let categories;
-
-    if (typeInput.value === "income") {
-        categories = incomeCategories;
-    } else {
-        categories = expenseCategories;
-    }
-
-    // 기존 카테고리 삭제
-    categoryInput.innerHTML = "";
-
-    // 기본 선택 항목
-    const defaultOption = document.createElement("option");
-
-    defaultOption.value = "";
-    defaultOption.textContent = "카테고리 선택";
-
-    categoryInput.appendChild(defaultOption);
-
-    // 카테고리 추가
-    categories.forEach(function(category) {
-
-        const option = document.createElement("option");
-
-        option.value = category;
-        option.textContent = `${categoryEmojis[category]} ${category}`;
-
-        categoryInput.appendChild(option);
-
-    });
-}
-
-
-// 구분 변경 감지
-typeInput.addEventListener("change", changeCategory);
-
-
-// ==============================
-// 4. 내역 데이터 저장 공간
-// ==============================
-
-const transactions = [];
-
-
-// ==============================
-// 5. 총액 표시 영역 만들기
-// ==============================
-
-const summarySection = document.createElement("div");
-
-summarySection.className = "summary-section";
-
-// 총수입 카드
-const incomeCard = document.createElement("div");
-
-incomeCard.className = "summary-card";
-
-incomeCard.innerHTML = `
-    <h3>💰 총수입</h3>
-    <p class="total-income" id="total-income">0원</p>
-`;
-
-// 총지출 카드
-const expenseCard = document.createElement("div");
-
-expenseCard.className = "summary-card";
-
-expenseCard.innerHTML = `
-    <h3>💸 총지출</h3>
-    <p class="total-expense" id="total-expense">0원</p>
-`;
-
-// 잔액 카드
-const balanceCard = document.createElement("div");
-
-balanceCard.className = "summary-card";
-
-balanceCard.innerHTML = `
-    <h3>💳 잔액</h3>
-    <p class="total-balance" id="total-balance">0원</p>
-`;
-
-// 카드들을 총액 영역에 추가
-summarySection.appendChild(incomeCard);
-summarySection.appendChild(expenseCard);
-summarySection.appendChild(balanceCard);
-
-// 입력 카드와 목록 카드 찾기
-const inputSection = document.querySelector(".input-section");
 const listSection = document.querySelector(".list-section");
 
-// 총액 영역 배치
-listSection.parentNode.insertBefore(summarySection, listSection);
+// Supabase에서 받아온 내역을 화면에 표시할 때 쓰는 배열이에요.
+const transactions = [];
 
+const categoryEmojis = {
+    식비: "🍚",
+    교통: "🚌",
+    쇼핑: "🛍️",
+    생활: "🏠",
+    용돈: "💰",
+    월급: "💵",
+    부수입: "✨",
+    기타: "📦"
+};
 
-// ==============================
-// 5-1. 지출 초과 경고 메시지 만들기
-// ==============================
+let currentUserId = null;
+let isSignUp = false;
+let db;
+let accountVersion = 0;
+let latestLoad = 0;
+let isLoadingTransactions = false;
+let isDeleting = false;
+
+function showDataError(message, error) {
+    alert(message + "\n" + (error.message || String(error)));
+}
+
+async function loadTransactions(userId, version) {
+    if (!userId || version !== accountVersion) {
+        return;
+    }
+
+    const loadNumber = ++latestLoad;
+    isLoadingTransactions = true;
+    renderTransactions();
+
+    try {
+        const { data, error } = await db
+            .from("transactions")
+            .select("id, date, type, category, description, amount")
+            .eq("user_id", userId)
+            .order("date", { ascending: false });
+
+        if (version !== accountVersion || loadNumber !== latestLoad) {
+            return;
+        }
+
+        if (error) {
+            throw error;
+        }
+
+        transactions.length = 0;
+        for (const row of data) {
+            transactions.push({
+                id: row.id,
+                date: row.date,
+                type: row.type,
+                category: row.category,
+                content: row.description,
+                amount: Number(row.amount)
+            });
+        }
+    } catch (error) {
+        if (version === accountVersion && loadNumber === latestLoad) {
+            showDataError("내역을 불러오지 못했어요.", error);
+        }
+    } finally {
+        if (version === accountVersion && loadNumber === latestLoad) {
+            isLoadingTransactions = false;
+            refreshBudget();
+        }
+    }
+}
+
+// 총수입, 총지출, 잔액 카드
+const summarySection = document.createElement("div");
+summarySection.className = "summary-section";
+summarySection.innerHTML = `
+    <div class="summary-card">
+        <h3>💰 총수입</h3>
+        <p class="total-income" id="total-income">0원</p>
+    </div>
+    <div class="summary-card">
+        <h3>💸 총지출</h3>
+        <p class="total-expense" id="total-expense">0원</p>
+    </div>
+    <div class="summary-card">
+        <h3>💳 잔액</h3>
+        <p class="total-balance" id="total-balance">0원</p>
+    </div>
+`;
 
 const warningMessage = document.createElement("div");
-
 warningMessage.textContent = "⚠️ 지출이 수입보다 많아요";
 
-warningMessage.style.display = "none";
-warningMessage.style.textAlign = "center";
-warningMessage.style.padding = "15px";
-warningMessage.style.marginBottom = "25px";
-warningMessage.style.backgroundColor = "#FFF0F0";
-warningMessage.style.color = "#E05252";
-warningMessage.style.borderRadius = "14px";
-warningMessage.style.fontWeight = "bold";
+Object.assign(warningMessage.style, {
+    display: "none",
+    textAlign: "center",
+    padding: "15px",
+    marginBottom: "25px",
+    backgroundColor: "#FFF0F0",
+    color: "#E05252",
+    borderRadius: "14px",
+    fontWeight: "bold"
+});
 
-// 총액 영역과 내역 목록 사이에 배치
-listSection.parentNode.insertBefore(warningMessage, listSection);
+listSection.before(summarySection, warningMessage);
 
+function setToday() {
+    const today = new Date();
+    const year = today.getFullYear();
+    const month = String(today.getMonth() + 1).padStart(2, "0");
+    const day = String(today.getDate()).padStart(2, "0");
 
-// ==============================
-// 6. 총액 계산 함수
-// ==============================
+    dateInput.value = [year, month, day].join("-");
+}
+
+function changeCategory() {
+    const categories = typeInput.value === "income"
+        ? ["용돈", "월급", "부수입", "기타"]
+        : ["식비", "교통", "쇼핑", "생활", "기타"];
+
+    categoryInput.replaceChildren(new Option("카테고리 선택", ""));
+
+    for (const category of categories) {
+        const label = `${categoryEmojis[category]} ${category}`;
+        categoryInput.appendChild(new Option(label, category));
+    }
+}
+
+function formatAmount(amount) {
+    return amount.toLocaleString("ko-KR") + "원";
+}
 
 function updateSummary() {
-
     let totalIncome = 0;
     let totalExpense = 0;
 
-    // 모든 내역 확인
-    transactions.forEach(function(transaction) {
-
+    for (const transaction of transactions) {
         if (transaction.type === "income") {
             totalIncome += transaction.amount;
         } else {
             totalExpense += transaction.amount;
         }
-
-    });
-
-    // 잔액 계산
-    const balance = totalIncome - totalExpense;
-
-    // 화면에 금액 표시
-    document.getElementById("total-income").textContent =
-        totalIncome.toLocaleString("ko-KR") + "원";
-
-    document.getElementById("total-expense").textContent =
-        totalExpense.toLocaleString("ko-KR") + "원";
-
-    document.getElementById("total-balance").textContent =
-        balance.toLocaleString("ko-KR") + "원";
-
-
-    // 잔액이 마이너스일 때 경고 표시
-    if (balance < 0) {
-
-        warningMessage.style.display = "block";
-
-    } else {
-
-        warningMessage.style.display = "none";
-
     }
 
+    const balance = totalIncome - totalExpense;
+
+    document.getElementById("total-income").textContent = formatAmount(totalIncome);
+    document.getElementById("total-expense").textContent = formatAmount(totalExpense);
+    document.getElementById("total-balance").textContent = formatAmount(balance);
+
+    warningMessage.style.display = balance < 0 ? "block" : "none";
 }
 
+function refreshBudget() {
+    renderTransactions();
+    updateSummary();
+}
 
-// ==============================
-// 7. 추가 버튼 기능
-// ==============================
+typeInput.addEventListener("change", changeCategory);
 
-addBtn.addEventListener("click", function() {
+addBtn.addEventListener("click", async function() {
+    if (!currentUserId || addBtn.disabled) {
+        return;
+    }
 
-    // 입력값 가져오기
     const date = dateInput.value;
     const type = typeInput.value;
     const category = categoryInput.value;
     const content = contentInput.value.trim();
     const amount = Number(amountInput.value);
 
-    // 모든 항목 입력 여부 확인
     if (!date || !type || !category || !content || !amountInput.value) {
         alert("모든 항목을 입력해주세요.");
         return;
     }
 
-    // 금액 확인
     if (amount <= 0) {
         alert("금액은 0보다 큰 숫자를 입력해주세요.");
         return;
     }
 
-    // 새로운 내역 만들기
-    const transaction = {
-        date: date,
-        type: type,
-        category: category,
-        content: content,
-        amount: amount
-    };
+    const userId = currentUserId;
+    const version = accountVersion;
+    addBtn.disabled = true;
+    addBtn.textContent = "저장 중...";
 
-    // 배열에 내역 추가
-    transactions.push(transaction);
+    try {
+        const { error } = await db.from("transactions").insert({
+            user_id: userId,
+            date,
+            type,
+            category,
+            description: content,
+            amount
+        });
 
-    // 목록 화면 갱신
-    renderTransactions();
+        if (version !== accountVersion) {
+            return;
+        }
 
-    // 총액 갱신
-    updateSummary();
+        if (error) {
+            throw error;
+        }
 
-    // 내용과 금액 입력칸 비우기
-    contentInput.value = "";
-    amountInput.value = "";
+        contentInput.value = "";
+        amountInput.value = "";
+        categoryInput.value = "";
+        contentInput.focus();
 
-    // 카테고리 초기화
-    categoryInput.value = "";
-
-    // 내용 입력칸에 커서 이동
-    contentInput.focus();
-
+        await loadTransactions(userId, version);
+    } catch (error) {
+        if (version === accountVersion) {
+            showDataError("내역을 추가하지 못했어요.", error);
+        }
+    } finally {
+        // 저장이 성공하거나 실패해도 버튼을 원래 상태로 돌려요.
+        if (version === accountVersion) {
+            addBtn.disabled = false;
+            addBtn.textContent = "추가";
+        }
+    }
 });
 
-
-// ==============================
-// 8. 내역 삭제 함수
-// ==============================
-
-function deleteTransaction(transaction) {
-
-    // 선택한 내역의 배열 위치 찾기
-    const index = transactions.indexOf(transaction);
-
-    // 해당 내역 삭제
-    if (index !== -1) {
-        transactions.splice(index, 1);
+async function deleteTransactions(transaction) {
+    if (!currentUserId || isDeleting) {
+        return;
     }
 
-    // 목록 다시 표시
-    renderTransactions();
+    const deleteAll = transaction === undefined;
 
-    // 총액 다시 계산
-    updateSummary();
-
-}
-
-
-// ==============================
-// 8-1. 전체 삭제 함수
-// ==============================
-
-function deleteAllTransactions() {
-
-    // 내역이 없으면 삭제하지 않음
-    if (transactions.length === 0) {
+    if (deleteAll && transactions.length === 0) {
         alert("삭제할 내역이 없습니다.");
         return;
     }
 
-    // 삭제 확인
-    const confirmDelete = confirm("모든 내역을 삭제하시겠습니까?");
-
-    // 취소를 누르면 종료
-    if (!confirmDelete) {
+    if (deleteAll && !confirm("모든 내역을 삭제하시겠습니까?")) {
         return;
     }
 
-    // 모든 내역 삭제
-    transactions.length = 0;
+    if (!deleteAll && transaction.id == null) {
+        alert("삭제할 내역의 ID를 찾을 수 없어요.");
+        return;
+    }
 
-    // 목록 다시 표시
-    renderTransactions();
+    const userId = currentUserId;
+    const version = accountVersion;
+    isDeleting = true;
 
-    // 총액 다시 계산
-    updateSummary();
+    try {
+        let query = db.from("transactions")
+            .delete({ count: "exact" })
+            .eq("user_id", userId);
 
+        if (!deleteAll) {
+            query = query.eq("id", transaction.id);
+        }
+
+        const { count, error } = await query;
+
+        if (version !== accountVersion) {
+            return;
+        }
+
+        if (error) {
+            throw error;
+        }
+
+        if (count === 0) {
+            alert("삭제된 내역이 없어요. 이미 삭제됐거나 삭제 권한이 없을 수 있어요.");
+        }
+
+        await loadTransactions(userId, version);
+    } catch (error) {
+        if (version === accountVersion) {
+            showDataError("내역을 삭제하지 못했어요.", error);
+        }
+    } finally {
+        if (version === accountVersion) {
+            isDeleting = false;
+        }
+    }
 }
 
-
-// ==============================
-// 9. 목록 화면 표시 함수
-// ==============================
-
 function renderTransactions() {
+    listArea.replaceChildren();
 
-    // 기존 목록 지우기
-    listArea.innerHTML = "";
+    if (isLoadingTransactions) {
+        const loadingMessage = document.createElement("p");
+        loadingMessage.className = "empty-message";
+        loadingMessage.setAttribute("role", "status");
+        loadingMessage.textContent = "⏳ 불러오는 중...";
+        listArea.appendChild(loadingMessage);
+        return;
+    }
 
-    // 내역이 없을 때
     if (transactions.length === 0) {
-
         const emptyMessage = document.createElement("p");
-
         emptyMessage.className = "empty-message";
         emptyMessage.textContent = "아직 내역이 없어요";
-
         listArea.appendChild(emptyMessage);
-
     } else {
-
-        // 날짜가 최근인 내역부터 정렬
         const sortedTransactions = [...transactions].sort(function(a, b) {
             return b.date.localeCompare(a.date);
         });
 
-        // 표 바깥 영역
         const tableWrapper = document.createElement("div");
         tableWrapper.className = "table-wrapper";
 
-        // 표 생성
         const table = document.createElement("table");
         table.className = "transaction-table";
 
-        // 표 제목 생성
-        const thead = document.createElement("thead");
-        const headerRow = document.createElement("tr");
-
+        const headerRow = table.createTHead().insertRow();
         const headers = ["날짜", "구분", "카테고리", "내용", "금액", "삭제"];
 
-        headers.forEach(function(headerText) {
+        for (const header of headers) {
+            const cell = document.createElement("th");
+            cell.scope = "col";
+            cell.textContent = header;
+            headerRow.appendChild(cell);
+        }
 
-            const th = document.createElement("th");
-            th.textContent = headerText;
+        const tableBody = table.createTBody();
 
-            headerRow.appendChild(th);
-
-        });
-
-        thead.appendChild(headerRow);
-        table.appendChild(thead);
-
-        // 표 내용 생성
-        const tbody = document.createElement("tbody");
-
-        sortedTransactions.forEach(function(transaction) {
-
-            const row = document.createElement("tr");
-
-            // 날짜
-            const dateCell = document.createElement("td");
-            dateCell.textContent = transaction.date;
-            row.appendChild(dateCell);
-
-            // 구분
-            const typeCell = document.createElement("td");
-
-            if (transaction.type === "income") {
-                typeCell.textContent = "수입";
-                typeCell.className = "income-text";
-            } else {
-                typeCell.textContent = "지출";
-                typeCell.className = "expense-text";
-            }
-
-            row.appendChild(typeCell);
-
-            // 카테고리 이모티콘
-            const categoryCell = document.createElement("td");
-
-            const categoryEmojis = {
-                "식비": "🍚",
-                "교통": "🚌",
-                "쇼핑": "🛍️",
-                "생활": "🏠",
-                "용돈": "💰",
-                "월급": "💵",
-                "부수입": "✨",
-                "기타": "📦"
-            };
-
+        for (const transaction of sortedTransactions) {
+            const row = tableBody.insertRow();
+            const isIncome = transaction.type === "income";
+            const colorClass = isIncome ? "income-text" : "expense-text";
             const emoji = categoryEmojis[transaction.category] || "📦";
 
-            categoryCell.textContent = `${emoji} ${transaction.category}`;
+            row.insertCell().textContent = transaction.date;
 
-            row.appendChild(categoryCell);
+            const typeCell = row.insertCell();
+            typeCell.textContent = isIncome ? "수입" : "지출";
+            typeCell.className = colorClass;
 
-            // 내용
-            const contentCell = document.createElement("td");
-            contentCell.textContent = transaction.content;
-            row.appendChild(contentCell);
+            row.insertCell().textContent = `${emoji} ${transaction.category}`;
+            row.insertCell().textContent = transaction.content;
 
-            // 금액
-            const amountCell = document.createElement("td");
-
-            amountCell.className = "amount";
-
-            amountCell.textContent =
-                transaction.amount.toLocaleString("ko-KR") + "원";
-
-            // 수입과 지출 색상
-            if (transaction.type === "income") {
-                amountCell.classList.add("income-text");
-            } else {
-                amountCell.classList.add("expense-text");
-            }
-
-            row.appendChild(amountCell);
-
-            // 삭제 버튼
-            const deleteCell = document.createElement("td");
+            const amountCell = row.insertCell();
+            amountCell.textContent = formatAmount(transaction.amount);
+            amountCell.classList.add("amount", colorClass);
 
             const deleteBtn = document.createElement("button");
-
-            deleteBtn.textContent = "삭제";
             deleteBtn.type = "button";
+            deleteBtn.textContent = "삭제";
 
-            deleteBtn.style.backgroundColor = "#E05252";
-            deleteBtn.style.color = "#FFFFFF";
-            deleteBtn.style.border = "none";
-            deleteBtn.style.borderRadius = "8px";
-            deleteBtn.style.padding = "8px 12px";
-            deleteBtn.style.cursor = "pointer";
-
-            // 삭제 버튼 클릭 기능
-            deleteBtn.addEventListener("click", function() {
-
-                deleteTransaction(transaction);
-
+            Object.assign(deleteBtn.style, {
+                backgroundColor: "#E05252",
+                color: "#FFFFFF",
+                border: "none",
+                borderRadius: "8px",
+                padding: "8px 12px",
+                cursor: "pointer"
             });
 
-            deleteCell.appendChild(deleteBtn);
-            row.appendChild(deleteCell);
+            deleteBtn.addEventListener("click", function() {
+                deleteTransactions(transaction);
+            });
 
-            // 행 추가
-            tbody.appendChild(row);
+            row.insertCell().appendChild(deleteBtn);
+        }
 
-        });
-
-        // 표 조립
-        table.appendChild(tbody);
         tableWrapper.appendChild(table);
-
-        // 화면에 표 표시
         listArea.appendChild(tableWrapper);
-
     }
 
-
-    // ==============================
-    // 10. 총 내역 건수 표시
-    // ==============================
-
-    // 수입 건수 계산
     const incomeCount = transactions.filter(function(transaction) {
         return transaction.type === "income";
     }).length;
 
-    // 지출 건수 계산
     const expenseCount = transactions.filter(function(transaction) {
         return transaction.type === "expense";
     }).length;
 
-    // 전체 내역 건수 계산
-    const totalCount = transactions.length;
-
-    // 건수 표시 영역 만들기
     const countMessage = document.createElement("div");
-
     countMessage.textContent =
-        `총 내역 ${totalCount}건 - 수입 ${incomeCount}건, 지출 ${expenseCount}건`;
+        `총 내역 ${transactions.length}건 - 수입 ${incomeCount}건, 지출 ${expenseCount}건`;
 
-    countMessage.style.textAlign = "center";
-    countMessage.style.marginTop = "25px";
-    countMessage.style.padding = "15px";
-    countMessage.style.color = "#A87550";
-    countMessage.style.fontSize = "14px";
-    countMessage.style.fontWeight = "bold";
-    countMessage.style.borderTop = "1px solid #F3E8DF";
-
-    // 건수 표시 영역 추가
-    listArea.appendChild(countMessage);
-
-
-    // ==============================
-    // 11. 전체 삭제 버튼 만들기
-    // ==============================
-
-    const deleteAllBtn = document.createElement("button");
-
-    deleteAllBtn.textContent = "전체 삭제";
-    deleteAllBtn.type = "button";
-
-    deleteAllBtn.style.width = "100%";
-    deleteAllBtn.style.padding = "14px";
-    deleteAllBtn.style.marginTop = "15px";
-    deleteAllBtn.style.backgroundColor = "#E05252";
-    deleteAllBtn.style.color = "#FFFFFF";
-    deleteAllBtn.style.border = "none";
-    deleteAllBtn.style.borderRadius = "12px";
-    deleteAllBtn.style.fontSize = "15px";
-    deleteAllBtn.style.fontWeight = "bold";
-    deleteAllBtn.style.cursor = "pointer";
-
-    // 전체 삭제 버튼 클릭 기능
-    deleteAllBtn.addEventListener("click", function() {
-
-        deleteAllTransactions();
-
+    Object.assign(countMessage.style, {
+        textAlign: "center",
+        marginTop: "25px",
+        padding: "15px",
+        color: "#A87550",
+        fontSize: "14px",
+        fontWeight: "bold",
+        borderTop: "1px solid #F3E8DF"
     });
 
-    // 전체 삭제 버튼 추가
-    listArea.appendChild(deleteAllBtn);
+    const deleteAllBtn = document.createElement("button");
+    deleteAllBtn.type = "button";
+    deleteAllBtn.textContent = "전체 삭제";
 
+    Object.assign(deleteAllBtn.style, {
+        width: "100%",
+        padding: "14px",
+        marginTop: "15px",
+        backgroundColor: "#E05252",
+        color: "#FFFFFF",
+        border: "none",
+        borderRadius: "12px",
+        fontSize: "15px",
+        fontWeight: "bold",
+        cursor: "pointer"
+    });
+
+    deleteAllBtn.addEventListener("click", function() {
+        deleteTransactions();
+    });
+
+    listArea.append(countMessage, deleteAllBtn);
 }
 
+function setAuthMode(signUpMode) {
+    isSignUp = signUpMode;
 
-// ==============================
-// 12. 처음 화면 표시
-// ==============================
+    authTitle.textContent = isSignUp ? "회원가입" : "로그인";
+    authSubmit.textContent = authTitle.textContent;
+    authSwitch.textContent = isSignUp ? "로그인 화면으로" : "회원가입 화면으로";
 
+    passwordInput.autocomplete = isSignUp ? "new-password" : "current-password";
+    passwordInput.value = "";
+    authMessage.textContent = "";
+}
+
+// 처음 접속하거나 로그인 상태가 바뀔 때 표시할 화면을 정해요.
+function showScreen(session) {
+    const nextUserId = session?.user?.id ?? null;
+    const accountChanged = currentUserId !== nextUserId;
+
+    if (accountChanged) {
+        accountVersion += 1;
+        isLoadingTransactions = nextUserId !== null;
+        isDeleting = false;
+        addBtn.disabled = false;
+        addBtn.textContent = "추가";
+    }
+
+    if (currentUserId !== null && accountChanged) {
+        transactions.length = 0;
+        setToday();
+        typeInput.value = "expense";
+        changeCategory();
+        contentInput.value = "";
+        amountInput.value = "";
+        refreshBudget();
+
+        authForm.reset();
+        setAuthMode(false);
+        logoutMessage.hidden = true;
+        logoutMessage.textContent = "";
+    }
+
+    accountEmail.textContent = session?.user?.email ?? "";
+    currentUserId = nextUserId;
+    authLoading.hidden = true;
+    authSection.hidden = currentUserId !== null;
+    budgetScreen.hidden = currentUserId === null;
+
+    if (accountChanged && nextUserId) {
+        renderTransactions();
+        const version = accountVersion;
+
+        // 인증 상태 처리 후에 가계부 내역을 요청해요.
+        setTimeout(function() {
+            loadTransactions(nextUserId, version);
+        }, 0);
+    }
+}
+
+function getAuthErrorMessage(error) {
+    if (error.code === "email_not_confirmed") {
+        return "확인 메일의 링크를 누른 뒤 로그인해주세요.";
+    }
+
+    if (error.code === "invalid_credentials") {
+        return "이메일과 비밀번호를 다시 확인해주세요.";
+    }
+
+    if (error.code === "weak_password") {
+        return "더 길고 추측하기 어려운 비밀번호를 사용해주세요.";
+    }
+
+    return error.message || "인증 중 문제가 발생했어요. 다시 시도해주세요.";
+}
+
+function initializeAuth() {
+    try {
+        if (SUPABASE_URL.includes("YOUR_PROJECT_REF") ||
+            SUPABASE_KEY === "YOUR_PUBLISHABLE_KEY") {
+            throw new Error("script.js 맨 위에 Supabase URL과 Publishable key를 입력해주세요.");
+        }
+
+        if (!window.supabase) {
+            throw new Error("Supabase를 불러오지 못했어요. 인터넷 연결을 확인해주세요.");
+        }
+
+        db = window.supabase.createClient(SUPABASE_URL, SUPABASE_KEY, {
+            auth: {
+                persistSession: true,
+                autoRefreshToken: true,
+                detectSessionInUrl: true
+            }
+        });
+    } catch (error) {
+        showScreen(null);
+        authSubmit.disabled = true;
+        authSwitch.disabled = true;
+        authMessage.textContent = error.message;
+        return;
+    }
+
+    db.auth.onAuthStateChange(function(event, session) {
+        showScreen(session);
+    });
+
+    authSwitch.addEventListener("click", function() {
+        setAuthMode(!isSignUp);
+    });
+
+    authForm.addEventListener("submit", async function(event) {
+        event.preventDefault();
+
+        if (authSubmit.disabled) {
+            return;
+        }
+
+        const credentials = {
+            email: emailInput.value.trim(),
+            password: passwordInput.value
+        };
+
+        authSubmit.disabled = true;
+        authSwitch.disabled = true;
+        authMessage.textContent = "처리 중이에요.";
+
+        try {
+            if (isSignUp) {
+                const { data, error } = await db.auth.signUp(credentials);
+
+                if (error) {
+                    throw error;
+                }
+
+                if (!data.session) {
+                    setAuthMode(false);
+                    authMessage.textContent =
+                        "확인 메일이 도착하면 링크를 누른 뒤 로그인해주세요.";
+                } else {
+                    passwordInput.value = "";
+                    authMessage.textContent = "";
+                }
+            } else {
+                const { error } = await db.auth.signInWithPassword(credentials);
+
+                if (error) {
+                    throw error;
+                }
+
+                passwordInput.value = "";
+                authMessage.textContent = "";
+            }
+        } catch (error) {
+            authMessage.textContent = getAuthErrorMessage(error);
+        } finally {
+            authSubmit.disabled = false;
+            authSwitch.disabled = false;
+        }
+    });
+
+    logoutBtn.addEventListener("click", async function() {
+        logoutBtn.disabled = true;
+        logoutMessage.hidden = true;
+
+        try {
+            const { error } = await db.auth.signOut({ scope: "local" });
+
+            if (error) {
+                throw error;
+            }
+        } catch (error) {
+            logoutMessage.textContent =
+                "로그아웃하지 못했어요. " + getAuthErrorMessage(error);
+            logoutMessage.hidden = false;
+        } finally {
+            logoutBtn.disabled = false;
+        }
+    });
+}
+
+setToday();
 changeCategory();
-renderTransactions();
-updateSummary();
+refreshBudget();
+initializeAuth();
