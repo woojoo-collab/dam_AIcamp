@@ -5,6 +5,69 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>담 | 가계부</title>
     <link rel="stylesheet" href="style.css">
+    <style>
+        .exchange-panel {
+            min-width: 0;
+            margin: 0 0 20px;
+            padding: 14px 16px 16px;
+            border: 1px solid #EBC8AC;
+            border-radius: 16px;
+            background-color: #FFF3E8;
+        }
+
+        .exchange-panel legend {
+            padding: 0 8px;
+            color: #854918;
+            font-size: 15px;
+            font-weight: bold;
+        }
+
+        .exchange-fields {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 12px;
+        }
+
+        .exchange-fields .input-group {
+            margin-bottom: 0;
+        }
+
+        .exchange-fields input,
+        .exchange-fields select {
+            background-color: #FFFFFF;
+        }
+
+        .exchange-actions {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 8px 12px;
+            margin-top: 12px;
+        }
+
+        #applied-rate {
+            color: #754728;
+            font-variant-numeric: tabular-nums;
+        }
+
+        .expense-chart-card {
+            margin-bottom: 24px;
+        }
+
+        .expense-chart-container {
+            position: relative;
+            width: 100%;
+            max-width: 420px;
+            height: 280px;
+            margin: 0 auto;
+        }
+
+        @media (max-width: 480px) {
+            .exchange-fields {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
 </head>
 <body>
     <div class="container">
@@ -51,6 +114,11 @@
 
         <!-- 로그인 후 화면 -->
         <main id="budget-screen" hidden>
+            <div class="input-group">
+                <label for="view-month">조회할 월</label>
+                <input type="month" id="view-month">
+            </div>
+
             <div class="account-bar">
                 <span id="account-email" aria-label="로그인한 이메일"></span>
                 <button type="button" id="logout-btn" class="auth-button">로그아웃</button>
@@ -85,12 +153,46 @@
                     <input type="text" id="content" placeholder="내용을 입력하세요">
                 </div>
 
+                <fieldset class="exchange-panel">
+                    <legend>해외 결제</legend>
+
+                    <div class="exchange-fields">
+                        <div class="input-group">
+                            <label for="foreign-currency">통화</label>
+                            <select id="foreign-currency">
+                                <option value="USD">USD (미국 달러)</option>
+                                <option value="JPY">JPY (일본 엔)</option>
+                                <option value="EUR">EUR (유로)</option>
+                            </select>
+                        </div>
+
+                        <div class="input-group">
+                            <label for="foreign-amount">해외 금액</label>
+                            <input type="number" id="foreign-amount" min="0" step="any"
+                                placeholder="해외 금액을 입력하세요">
+                        </div>
+                    </div>
+
+                    <div class="exchange-actions">
+                        <button type="button" id="apply-rate" class="auth-button">환율 적용</button>
+                        <small id="applied-rate" role="status"></small>
+                    </div>
+                </fieldset>
+
                 <div class="input-group">
                     <label for="amount">금액</label>
                     <input type="number" id="amount" placeholder="금액을 입력하세요">
                 </div>
 
                 <button type="button" id="add-btn">추가</button>
+            </section>
+
+            <section class="input-section expense-chart-card" aria-labelledby="expense-chart-title">
+                <h2 id="expense-chart-title">카테고리별 지출</h2>
+                <p id="expense-chart-message" role="status"></p>
+                <div class="expense-chart-container" hidden>
+                    <canvas id="expense-chart" role="img" aria-labelledby="expense-chart-title"></canvas>
+                </div>
             </section>
 
             <section class="list-section">
@@ -100,8 +202,85 @@
         </main>
     </div>
 
-    <!-- Supabase를 먼저 불러온 뒤 가계부 코드를 실행해요. -->
+    <!-- Supabase와 Chart.js를 먼저 불러와요. -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.js"></script>
     <script src="script.js"></script>
+    <script>
+        {
+            const canvas = document.getElementById("expense-chart");
+            const message = document.getElementById("expense-chart-message");
+
+            // script.js가 요약 카드를 만든 뒤, 차트를 그 아래로 옮겨요.
+            listSection.before(canvas.closest(".expense-chart-card"));
+
+            if (typeof window.Chart !== "function") {
+                message.textContent = "차트를 불러오지 못했어요.";
+                canvas.parentElement.hidden = true;
+            } else {
+                const categoryColors = new Map([
+                    ["식비", "#D97835"],
+                    ["교통", "#447F9E"],
+                    ["쇼핑", "#9463AD"],
+                    ["생활", "#668653"],
+                    ["기타", "#737B84"]
+                ]);
+
+                const expenseChart = new Chart(canvas, {
+                    type: "doughnut",
+                    data: {
+                        labels: [],
+                        datasets: [{ data: [], backgroundColor: [] }]
+                    },
+                    options: {
+                        maintainAspectRatio: false,
+                        plugins: {
+                            legend: { position: "bottom" },
+                            tooltip: {
+                                callbacks: {
+                                    label: function (item) {
+                                        const total = item.dataset.data.reduce((sum, amount) => sum + amount, 0);
+                                        const percentage = total > 0 ? Math.round(item.raw / total * 100) : 0;
+                                        return `${formatAmount(item.raw)} (${percentage}%)`;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                });
+
+                function updateExpenseChart() {
+                    const totals = new Map();
+
+                    for (const transaction of getMonthlyTransactions()) {
+                        if (transaction.type === "expense") {
+                            const category = transaction.category;
+                            totals.set(category, (totals.get(category) || 0) + transaction.amount);
+                        }
+                    }
+
+                    expenseChart.data.labels = [...totals.keys()];
+                    const dataset = expenseChart.data.datasets[0];
+                    dataset.data = [...totals.values()];
+                    dataset.backgroundColor = expenseChart.data.labels.map(function (category) {
+                        return categoryColors.get(category) || categoryColors.get("기타");
+                    });
+
+                    message.textContent = totals.size ? "" : "이 기간의 지출이 없어요.";
+                    canvas.parentElement.hidden = !totals.size;
+                    expenseChart.update();
+                }
+
+                // 기존 요약과 목록을 갱신할 때 같은 차트의 데이터도 바꿔요.
+                const refreshExistingBudget = refreshBudget;
+                refreshBudget = function () {
+                    refreshExistingBudget();
+                    updateExpenseChart();
+                };
+
+                updateExpenseChart();
+            }
+        }
+    </script>
 </body>
 </html>

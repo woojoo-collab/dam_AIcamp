@@ -18,6 +18,7 @@ const logoutBtn = document.getElementById("logout-btn");
 const logoutMessage = document.getElementById("logout-message");
 
 // 가계부 화면 요소
+const monthInput = document.getElementById("view-month");
 const dateInput = document.getElementById("date");
 const typeInput = document.getElementById("type");
 const categoryInput = document.getElementById("category");
@@ -26,6 +27,11 @@ const amountInput = document.getElementById("amount");
 const addBtn = document.getElementById("add-btn");
 const listArea = document.getElementById("list-area");
 const listSection = document.querySelector(".list-section");
+
+const foreignCurrency = document.getElementById("foreign-currency");
+const foreignAmount = document.getElementById("foreign-amount");
+const applyRateButton = document.getElementById("apply-rate");
+const appliedRate = document.getElementById("applied-rate");
 
 // Supabase에서 받아온 내역을 화면에 표시할 때 쓰는 배열이에요.
 const transactions = [];
@@ -67,7 +73,10 @@ async function loadTransactions(userId, version) {
             .from("transactions")
             .select("id, date, type, category, description, amount")
             .eq("user_id", userId)
-            .order("date", { ascending: false });
+            // 거래 날짜가 같으면 나중에 저장한 내역을 먼저 불러와요.
+            .order("date", { ascending: false })
+            .order("created_at", { ascending: false, nullsFirst: false })
+            .order("id", { ascending: false });
 
         if (version !== accountVersion || loadNumber !== latestLoad) {
             return;
@@ -134,13 +143,21 @@ Object.assign(warningMessage.style, {
 
 listSection.before(summarySection, warningMessage);
 
-function setToday() {
+function getToday() {
     const today = new Date();
     const year = today.getFullYear();
     const month = String(today.getMonth() + 1).padStart(2, "0");
     const day = String(today.getDate()).padStart(2, "0");
 
-    dateInput.value = [year, month, day].join("-");
+    return [year, month, day].join("-");
+}
+
+function setToday() {
+    dateInput.value = getToday();
+}
+
+function setCurrentMonth() {
+    monthInput.value = getToday().slice(0, 7);
 }
 
 function changeCategory() {
@@ -160,11 +177,19 @@ function formatAmount(amount) {
     return amount.toLocaleString("ko-KR") + "원";
 }
 
+// 전체 내역은 그대로 두고, 화면에 표시할 달의 내역만 골라요.
+function getMonthlyTransactions() {
+    const month = monthInput.value;
+    return transactions.filter(function(transaction) {
+        return transaction.date.slice(0, 7) === month;
+    });
+}
+
 function updateSummary() {
     let totalIncome = 0;
     let totalExpense = 0;
 
-    for (const transaction of transactions) {
+    for (const transaction of getMonthlyTransactions()) {
         if (transaction.type === "income") {
             totalIncome += transaction.amount;
         } else {
@@ -188,6 +213,92 @@ function refreshBudget() {
 
 typeInput.addEventListener("change", changeCategory);
 
+monthInput.addEventListener("change", function() {
+    if (!monthInput.value) {
+        setCurrentMonth();
+    }
+    refreshBudget();
+});
+
+let originalForeignAmount = "";
+let exchangeRevision = 0;
+
+// 금액을 직접 고치면 직전에 적용한 해외 금액을 저장에 사용하지 않아요.
+amountInput.addEventListener("input", function() {
+    originalForeignAmount = "";
+    exchangeRevision += 1;
+});
+
+function resetForeignPayment() {
+    originalForeignAmount = "";
+    exchangeRevision += 1;
+    foreignAmount.value = "";
+    appliedRate.textContent = "";
+}
+
+applyRateButton.addEventListener("click", async function () {
+    if (applyRateButton.disabled) {
+        return;
+    }
+
+    const enteredAmount = foreignAmount.value;
+    const amount = foreignAmount.valueAsNumber;
+    const currency = foreignCurrency.value;
+
+    if (!enteredAmount) {
+        alert("해외 금액을 입력해주세요");
+        foreignAmount.focus();
+        return;
+    }
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+        alert("해외 금액은 0보다 큰 숫자를 입력해주세요.");
+        foreignAmount.focus();
+        return;
+    }
+
+    const version = accountVersion;
+    const previousAmount = amountInput.value;
+    const revision = exchangeRevision;
+    applyRateButton.disabled = true;
+    applyRateButton.textContent = "⏳ 환율을 가져오는 중...";
+    appliedRate.textContent = "";
+
+    try {
+        const url = `https://api.frankfurter.dev/v1/latest?base=${currency}&symbols=KRW`;
+        const response = await fetch(url);
+        if (!response.ok) {
+            throw new Error("환율 요청 실패");
+        }
+
+        const data = await response.json();
+        const rate = data.rates?.KRW;
+        if (!Number.isFinite(rate) || rate <= 0) {
+            throw new Error("올바른 원화 환율이 없어요.");
+        }
+
+        // 기다리는 동안 화면이나 입력값이 바뀌면 새 입력을 덮어쓰지 않아요.
+        if (version !== accountVersion || revision !== exchangeRevision ||
+            enteredAmount !== foreignAmount.value ||
+            currency !== foreignCurrency.value || previousAmount !== amountInput.value) {
+            return;
+        }
+
+        amountInput.value = Math.round(amount * rate);
+        originalForeignAmount = `${enteredAmount} ${currency}`;
+        const formattedRate = rate.toLocaleString("ko-KR", { maximumFractionDigits: 10 });
+        appliedRate.textContent = `1 ${currency} = ${formattedRate}원 (${data.date} 기준)`;
+    } catch {
+        if (version === accountVersion && revision === exchangeRevision) {
+            appliedRate.textContent =
+                "⚠️ 환율을 가져오지 못했어요. 금액을 직접 입력해주세요";
+        }
+    } finally {
+        applyRateButton.disabled = false;
+        applyRateButton.textContent = "환율 적용";
+    }
+});
+
 addBtn.addEventListener("click", async function() {
     if (!currentUserId || addBtn.disabled) {
         return;
@@ -198,6 +309,7 @@ addBtn.addEventListener("click", async function() {
     const category = categoryInput.value;
     const content = contentInput.value.trim();
     const amount = Number(amountInput.value);
+    const description = originalForeignAmount ? `${content} (${originalForeignAmount})` : content;
 
     if (!date || !type || !category || !content || !amountInput.value) {
         alert("모든 항목을 입력해주세요.");
@@ -220,7 +332,7 @@ addBtn.addEventListener("click", async function() {
             date,
             type,
             category,
-            description: content,
+            description,
             amount
         });
 
@@ -234,6 +346,7 @@ addBtn.addEventListener("click", async function() {
 
         contentInput.value = "";
         amountInput.value = "";
+        resetForeignPayment();
         categoryInput.value = "";
         contentInput.focus();
 
@@ -263,7 +376,7 @@ async function deleteTransactions(transaction) {
         return;
     }
 
-    if (deleteAll && !confirm("모든 내역을 삭제하시겠습니까?")) {
+    if (deleteAll && !confirm("다른 달을 포함한 모든 내역을 지울까요?")) {
         return;
     }
 
@@ -323,16 +436,14 @@ function renderTransactions() {
         return;
     }
 
-    if (transactions.length === 0) {
+    const monthlyTransactions = getMonthlyTransactions();
+
+    if (monthlyTransactions.length === 0) {
         const emptyMessage = document.createElement("p");
         emptyMessage.className = "empty-message";
-        emptyMessage.textContent = "아직 내역이 없어요";
+        emptyMessage.textContent = "이 기간의 내역이 없어요.";
         listArea.appendChild(emptyMessage);
     } else {
-        const sortedTransactions = [...transactions].sort(function(a, b) {
-            return b.date.localeCompare(a.date);
-        });
-
         const tableWrapper = document.createElement("div");
         tableWrapper.className = "table-wrapper";
 
@@ -351,7 +462,7 @@ function renderTransactions() {
 
         const tableBody = table.createTBody();
 
-        for (const transaction of sortedTransactions) {
+        for (const transaction of monthlyTransactions) {
             const row = tableBody.insertRow();
             const isIncome = transaction.type === "income";
             const colorClass = isIncome ? "income-text" : "expense-text";
@@ -394,17 +505,17 @@ function renderTransactions() {
         listArea.appendChild(tableWrapper);
     }
 
-    const incomeCount = transactions.filter(function(transaction) {
+    const incomeCount = monthlyTransactions.filter(function(transaction) {
         return transaction.type === "income";
     }).length;
 
-    const expenseCount = transactions.filter(function(transaction) {
+    const expenseCount = monthlyTransactions.filter(function(transaction) {
         return transaction.type === "expense";
     }).length;
 
     const countMessage = document.createElement("div");
     countMessage.textContent =
-        `총 내역 ${transactions.length}건 - 수입 ${incomeCount}건, 지출 ${expenseCount}건`;
+        `총 내역 ${monthlyTransactions.length}건 - 수입 ${incomeCount}건, 지출 ${expenseCount}건`;
 
     Object.assign(countMessage.style, {
         textAlign: "center",
@@ -472,6 +583,7 @@ function showScreen(session) {
         changeCategory();
         contentInput.value = "";
         amountInput.value = "";
+        resetForeignPayment();
         refreshBudget();
 
         authForm.reset();
@@ -618,6 +730,7 @@ function initializeAuth() {
 }
 
 setToday();
+setCurrentMonth();
 changeCategory();
 refreshBudget();
 initializeAuth();
